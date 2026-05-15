@@ -23,7 +23,8 @@ from letta.constants import (
     MODAL_DEFAULT_TOOL_NAME,
     MODAL_SAFE_IMPORT_MODULES,
 )
-from letta.errors import LettaInvalidArgumentError, LettaToolNameConflictError, LettaToolNameSchemaMismatchError
+from letta.errors import LettaInvalidArgumentError, LettaToolCreateError, LettaToolNameConflictError, LettaToolNameSchemaMismatchError
+from letta.functions.ast_parsers import get_function_name_and_docstring
 from letta.functions.functions import load_function_set
 from letta.helpers.tool_helpers import compute_tool_hash, generate_modal_function_name
 from letta.log import get_logger
@@ -206,6 +207,60 @@ def modal_tool_wrapper(tool: PydanticTool, actor: PydanticUser, sandbox_env_vars
 class ToolManager:
     """Manager class to handle business logic related to Tools."""
 
+    @staticmethod
+    def _normalize_tool_name_and_json_schema(pydantic_tool: PydanticTool) -> None:
+        """Ensure tools have a persisted name and an OpenAI-shaped json_schema before DB writes."""
+        if not pydantic_tool.json_schema:
+            raise LettaToolCreateError("Tool json_schema is required to create a tool.")
+
+        if not isinstance(pydantic_tool.json_schema, dict):
+            raise LettaToolCreateError("Tool json_schema must be an object.")
+
+        json_schema = dict(pydantic_tool.json_schema)
+        schema_name = json_schema.get("name") or None
+        derived_name = None
+        derived_description = None
+
+        if not pydantic_tool.name and not schema_name and pydantic_tool.tool_type == ToolType.CUSTOM:
+            if pydantic_tool.source_type in (None, "python") and pydantic_tool.source_code:
+                derived_name, derived_description = get_function_name_and_docstring(pydantic_tool.source_code)
+
+        tool_name = pydantic_tool.name or schema_name or derived_name
+        if not tool_name:
+            raise LettaToolCreateError(
+                "Tool name could not be derived from json_schema or source_code. "
+                "Provide a name or an OpenAI-shaped json_schema with a name."
+            )
+
+        if len(tool_name) > MAX_TOOL_NAME_LENGTH:
+            raise LettaInvalidArgumentError(f"Tool name {tool_name} is too long. It must be less than {MAX_TOOL_NAME_LENGTH} characters.")
+
+        if pydantic_tool.name and schema_name and pydantic_tool.name != schema_name:
+            raise LettaToolNameSchemaMismatchError(
+                tool_name=pydantic_tool.name,
+                json_schema_name=schema_name,
+                source_code=pydantic_tool.source_code,
+            )
+
+        pydantic_tool.name = tool_name
+
+        if "parameters" in json_schema:
+            if not json_schema.get("name"):
+                json_schema["name"] = tool_name
+            if derived_description and not json_schema.get("description"):
+                json_schema["description"] = derived_description
+        else:
+            json_schema = {
+                "name": tool_name,
+                "description": json_schema.get("description")
+                or pydantic_tool.description
+                or derived_description
+                or f"The {tool_name} tool",
+                "parameters": json_schema,
+            }
+
+        pydantic_tool.json_schema = json_schema
+
     @enforce_types
     @trace_method
     async def create_or_update_tool_async(
@@ -224,22 +279,7 @@ class ToolManager:
             else:
                 raise ValueError("Failed to generate schema for tool", pydantic_tool.source_code)
 
-        # make sure the name matches the json_schema
-        if not pydantic_tool.name:
-            pydantic_tool.name = pydantic_tool.json_schema.get("name")
-        else:
-            # if name is provided, make sure its less tahn the MAX_TOOL_NAME_LENGTH
-            if len(pydantic_tool.name) > MAX_TOOL_NAME_LENGTH:
-                raise LettaInvalidArgumentError(
-                    f"Tool name {pydantic_tool.name} is too long. It must be less than {MAX_TOOL_NAME_LENGTH} characters."
-                )
-
-            if pydantic_tool.name != pydantic_tool.json_schema.get("name"):
-                raise LettaToolNameSchemaMismatchError(
-                    tool_name=pydantic_tool.name,
-                    json_schema_name=pydantic_tool.json_schema.get("name"),
-                    source_code=pydantic_tool.source_code,
-                )
+        self._normalize_tool_name_and_json_schema(pydantic_tool)
 
         # Use atomic PostgreSQL upsert if available
         if settings.letta_pg_uri_no_default:
@@ -507,6 +547,7 @@ class ToolManager:
         for tool in pydantic_tools:
             if tool.json_schema is None:
                 tool.json_schema = generate_schema_for_tool_creation(tool)
+            self._normalize_tool_name_and_json_schema(tool)
 
         # auto-generate descriptions if not provided
         for tool in pydantic_tools:
