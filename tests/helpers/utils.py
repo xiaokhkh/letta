@@ -106,6 +106,10 @@ def comprehensive_agent_checks(agent: AgentState, request: Union[CreateAgent, Up
     assert agent.system == request.system, f"System prompt mismatch: {agent.system} != {request.system}"
     assert agent.description == request.description, f"Description mismatch: {agent.description} != {request.description}"
     assert agent.metadata == request.metadata, f"Metadata mismatch: {agent.metadata} != {request.metadata}"
+    if hasattr(request, "delete_protected") and request.delete_protected is not None:
+        assert agent.delete_protected == request.delete_protected, (
+            f"Delete protection mismatch: {agent.delete_protected} != {request.delete_protected}"
+        )
 
     # Assert agent env vars
     if hasattr(request, "tool_exec_environment_variables") and request.tool_exec_environment_variables:

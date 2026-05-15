@@ -25,7 +25,7 @@ from letta.constants import (
     RETRIEVAL_QUERY_DEFAULT_PAGE_SIZE,
     SUBAGENT_ROLE_TAG,
 )
-from letta.errors import LettaError
+from letta.errors import LettaAgentDeleteProtectedError, LettaError
 from letta.helpers import ToolRulesSolver
 from letta.helpers.datetime_helpers import get_utc_time
 from letta.log import get_logger
@@ -527,6 +527,7 @@ class AgentManager:
                     metadata_=agent_create.metadata,
                     tool_rules=tool_rules,
                     hidden=True if force_hidden_for_subagent else agent_create.hidden,
+                    delete_protected=agent_create.delete_protected,
                     project_id=agent_create.project_id,
                     template_id=agent_create.template_id,
                     base_template_id=agent_create.base_template_id,
@@ -870,6 +871,7 @@ class AgentManager:
                 "timezone": agent_update.timezone,
                 "max_files_open": agent_update.max_files_open,
                 "per_file_view_window_char_limit": agent_update.per_file_view_window_char_limit,
+                "delete_protected": agent_update.delete_protected,
             }
             for col, val in scalar_updates.items():
                 if val is not None:
@@ -1333,6 +1335,8 @@ class AgentManager:
             # Retrieve the agent
             logger.debug(f"Hard deleting Agent with ID: {agent_id} with actor={actor}")
             agent = await AgentModel.read_async(db_session=session, identifier=agent_id, actor=actor)
+            if agent.delete_protected:
+                raise LettaAgentDeleteProtectedError(agent_id=agent_id)
             agents_to_delete = [agent]
             sleeptime_group_to_delete = None
             manager_agent_to_update = None

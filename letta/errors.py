@@ -177,6 +177,17 @@ class LettaAgentNotFoundError(LettaError):
     """Error raised when an agent is not found."""
 
 
+class LettaAgentDeleteProtectedError(LettaError):
+    """Error raised when attempting to delete a protected agent."""
+
+    def __init__(self, agent_id: str):
+        super().__init__(
+            message=f"Agent '{agent_id}' is delete protected. Disable delete_protected before deleting this agent.",
+            code=ErrorCode.CONFLICT,
+            details={"agent_id": agent_id, "error_code": "AGENT_DELETE_PROTECTED"},
+        )
+
+
 class LettaUserNotFoundError(LettaError):
     """Error raised when a user is not found."""
 

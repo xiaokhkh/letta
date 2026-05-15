@@ -172,6 +172,7 @@ class AgentState(OrmMetadataBase, validate_assignment=True):
         None,
         description="If set to True, the agent will be hidden.",
     )
+    delete_protected: bool = Field(False, description="If set to True, the agent cannot be deleted until protection is disabled.")
 
     def get_agent_env_vars_as_dict(self) -> Dict[str, str]:
         # Get environment variables for this agent (value is already decrypted via from_orm_async)
@@ -335,6 +336,7 @@ class CreateAgent(BaseModel, validate_assignment=True):  #
         description="Deprecated: No longer used. If set to True, the agent will be hidden.",
         deprecated=True,
     )
+    delete_protected: bool = Field(False, description="If set to True, the agent cannot be deleted until protection is disabled.")
     parallel_tool_calls: Optional[bool] = Field(
         None,
         description="Deprecated: Use `model_settings` to configure parallel tool calls instead. If set to True, enables parallel tool calling.",
@@ -520,6 +522,7 @@ class UpdateAgent(BaseModel):
         None,
         description="If set to True, the agent will be hidden.",
     )
+    delete_protected: Optional[bool] = Field(None, description="If set to True, the agent cannot be deleted until protection is disabled.")
 
     model_config = ConfigDict(extra="ignore")  # Ignores extra fields
 

@@ -122,6 +122,9 @@ class Agent(SqlalchemyBase, OrganizationMixin, ProjectMixin, TemplateEntityMixin
 
     # indexing controls
     hidden: Mapped[Optional[bool]] = mapped_column(Boolean, nullable=True, default=None, doc="If set to True, the agent will be hidden.")
+    delete_protected: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false", doc="If set to True, the agent cannot be deleted."
+    )
     _vector_db_namespace: Mapped[Optional[str]] = mapped_column(String, nullable=True, doc="Private field for vector database namespace")
 
     # relationships
@@ -263,6 +266,7 @@ class Agent(SqlalchemyBase, OrganizationMixin, ProjectMixin, TemplateEntityMixin
             "max_files_open": self.max_files_open,
             "per_file_view_window_char_limit": self.per_file_view_window_char_limit,
             "hidden": self.hidden,
+            "delete_protected": self.delete_protected,
             # optional field defaults
             "tags": [],
             "tools": [],
@@ -394,6 +398,7 @@ class Agent(SqlalchemyBase, OrganizationMixin, ProjectMixin, TemplateEntityMixin
             "max_files_open": self.max_files_open,
             "per_file_view_window_char_limit": self.per_file_view_window_char_limit,
             "hidden": self.hidden,
+            "delete_protected": self.delete_protected,
         }
         optional_fields = {
             "tags": [],

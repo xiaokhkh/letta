@@ -17,7 +17,8 @@ from letta.constants import (
     LOCAL_ONLY_MULTI_AGENT_TOOLS,
     MULTI_AGENT_TOOLS,
 )
-from letta.errors import LettaAgentNotFoundError
+from letta.errors import LettaAgentDeleteProtectedError, LettaAgentNotFoundError
+from letta.orm.errors import NoResultFound
 from letta.orm.file import FileContent as FileContentModel
 from letta.schemas.agent import CreateAgent, InternalTemplateAgentCreate, UpdateAgent
 from letta.schemas.block import CreateBlock
@@ -93,6 +94,36 @@ async def test_create_get_list_agent(server: SyncServer, comprehensive_test_agen
     await server.agent_manager.delete_agent_async(get_agent.id, default_user)
     list_agents = await server.agent_manager.list_agents_async(actor=default_user)
     assert len(list_agents) == 0
+
+
+@pytest.mark.asyncio
+async def test_delete_agent_respects_delete_protected_flag(server: SyncServer, comprehensive_test_agent_fixture, default_user):
+    agent, _ = comprehensive_test_agent_fixture
+
+    updated_agent = await server.agent_manager.update_agent_async(
+        agent_id=agent.id,
+        agent_update=UpdateAgent(delete_protected=True),
+        actor=default_user,
+    )
+    assert updated_agent.delete_protected is True
+
+    with pytest.raises(LettaAgentDeleteProtectedError):
+        await server.agent_manager.delete_agent_async(agent.id, default_user)
+
+    still_exists = await server.agent_manager.get_agent_by_id_async(agent_id=agent.id, actor=default_user)
+    assert still_exists.id == agent.id
+    assert still_exists.delete_protected is True
+
+    updated_agent = await server.agent_manager.update_agent_async(
+        agent_id=agent.id,
+        agent_update=UpdateAgent(delete_protected=False),
+        actor=default_user,
+    )
+    assert updated_agent.delete_protected is False
+
+    await server.agent_manager.delete_agent_async(agent.id, default_user)
+    with pytest.raises(NoResultFound):
+        await server.agent_manager.get_agent_by_id_async(agent_id=agent.id, actor=default_user)
 
 
 @pytest.mark.asyncio

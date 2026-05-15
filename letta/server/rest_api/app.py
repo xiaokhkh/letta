@@ -38,6 +38,7 @@ from letta.errors import (
     ConversationBusyError,
     EmbeddingConfigRequiredError,
     HandleNotFoundError,
+    LettaAgentDeleteProtectedError,
     LettaAgentNotFoundError,
     LettaExpiredError,
     LettaImageFetchError,
@@ -582,6 +583,7 @@ def create_application() -> "FastAPI":
     app.add_exception_handler(UniqueConstraintViolationError, _error_handler_409)
     app.add_exception_handler(IntegrityError, _error_handler_409)
     app.add_exception_handler(ConcurrentUpdateError, _error_handler_409)
+    app.add_exception_handler(LettaAgentDeleteProtectedError, _error_handler_409)
 
     async def _conversation_busy_handler(request: Request, exc: ConversationBusyError):
         logger.error(f"{type(exc).__name__}", exc_info=exc)
