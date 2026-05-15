@@ -71,6 +71,19 @@ from letta.settings import model_settings
 logger = get_logger(__name__)
 
 
+OPENAI_COMPATIBLE_PROVIDER_LABELS = {
+    "openai": "OpenAI",
+    "zai": "Z.ai",
+    "zai_coding": "Z.ai",
+    "openrouter": "OpenRouter",
+    "deepseek": "DeepSeek",
+    "xai": "xAI",
+    "minimax": "MiniMax",
+    "lmstudio": "LM Studio",
+    "lmstudio_openai": "LM Studio",
+}
+
+
 def is_openai_reasoning_model(model: str) -> bool:
     """Utility function to check if the model is a 'reasoner'"""
 
@@ -173,6 +186,22 @@ def supports_content_none(llm_config: LLMConfig) -> bool:
 
 
 class OpenAIClient(LLMClientBase):
+    @staticmethod
+    def _provider_label(llm_config: Optional[LLMConfig]) -> str:
+        if not llm_config:
+            return "OpenAI"
+
+        provider_name = (llm_config.provider_name or llm_config.model_endpoint_type or "").strip()
+        normalized_provider_name = provider_name.lower()
+        if provider_name and normalized_provider_name != "openai":
+            return OPENAI_COMPATIBLE_PROVIDER_LABELS.get(normalized_provider_name, provider_name)
+
+        model_endpoint = (llm_config.model_endpoint or "").rstrip("/")
+        if model_endpoint and model_endpoint != "https://api.openai.com/v1":
+            return "OpenAI-compatible endpoint"
+
+        return "OpenAI"
+
     def _prepare_client_kwargs(self, llm_config: LLMConfig) -> dict:
         api_key, _, _ = self.get_byok_overrides(llm_config)
         has_byok_key = api_key is not None  # Track if we got a BYOK key
@@ -1272,10 +1301,11 @@ class OpenAIClient(LLMClientBase):
             )
 
         if isinstance(e, openai.RateLimitError):
-            logger.warning(f"[OpenAI] Rate limited (429). Consider backoff. Error: {e}")
+            provider_label = self._provider_label(llm_config)
+            logger.warning(f"[{provider_label}] Rate limited (429). Consider backoff. Error: {e}")
             body_details = e.body if isinstance(e.body, dict) else {"body": e.body}
             return LLMRateLimitError(
-                message=f"Rate limited by OpenAI: {str(e)}",
+                message=f"Rate limited by {provider_label}: {str(e)}",
                 code=ErrorCode.RATE_LIMIT_EXCEEDED,
                 details={**body_details, "is_byok": is_byok},
             )

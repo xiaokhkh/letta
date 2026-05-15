@@ -17,6 +17,7 @@ from letta.errors import (
     LLMConnectionError,
     LLMEmptyResponseError,
     LLMInsufficientCreditsError,
+    LLMRateLimitError,
     LLMServerError,
 )
 from letta.llm_api.anthropic_client import AnthropicClient
@@ -282,6 +283,77 @@ def test_openai_client_handle_llm_error_402_status_code():
     error = openai.APIStatusError("Insufficient credits", response=response, body=body)
     result = client.handle_llm_error(error)
     assert isinstance(result, LLMInsufficientCreditsError)
+
+
+def test_openai_client_rate_limit_error_keeps_openai_label_for_openai():
+    """OpenAI rate limits should preserve the existing OpenAI-facing message."""
+    from letta.llm_api.openai_client import OpenAIClient
+
+    client = OpenAIClient()
+    request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+    response = httpx.Response(status_code=429, request=request)
+    body = {"error": {"code": "rate_limit_exceeded", "message": "Rate limit reached"}}
+    error = openai.RateLimitError("Rate limit reached", response=response, body=body)
+    llm_config = LLMConfig(
+        model="gpt-4o-mini",
+        model_endpoint_type="openai",
+        model_endpoint="https://api.openai.com/v1",
+        provider_name="openai",
+        context_window=128000,
+    )
+
+    result = client.handle_llm_error(error, llm_config=llm_config)
+
+    assert isinstance(result, LLMRateLimitError)
+    assert "Rate limited by OpenAI" in str(result)
+
+
+def test_openai_client_rate_limit_error_uses_provider_label_for_compatible_provider():
+    """OpenAI-compatible provider rate limits should not be mislabeled as OpenAI errors."""
+    from letta.llm_api.openai_client import OpenAIClient
+
+    client = OpenAIClient()
+    request = httpx.Request("POST", "https://api.z.ai/api/paas/v4/chat/completions")
+    response = httpx.Response(status_code=429, request=request)
+    body = {"error": {"code": "1302", "message": "Rate limit reached for requests"}}
+    error = openai.RateLimitError("Rate limit reached for requests", response=response, body=body)
+    llm_config = LLMConfig(
+        model="glm-5",
+        model_endpoint_type="zai",
+        model_endpoint="https://api.z.ai/api/paas/v4/",
+        provider_name="zai",
+        context_window=180000,
+    )
+
+    result = client.handle_llm_error(error, llm_config=llm_config)
+
+    assert isinstance(result, LLMRateLimitError)
+    assert "Rate limited by Z.ai" in str(result)
+    assert "Rate limited by OpenAI" not in str(result)
+
+
+def test_openai_client_rate_limit_error_uses_neutral_label_for_unknown_openai_compatible_endpoint():
+    """Custom OpenAI-compatible endpoints should avoid claiming the upstream is OpenAI."""
+    from letta.llm_api.openai_client import OpenAIClient
+
+    client = OpenAIClient()
+    request = httpx.Request("POST", "https://example.test/v1/chat/completions")
+    response = httpx.Response(status_code=429, request=request)
+    body = {"error": {"message": "Too many requests"}}
+    error = openai.RateLimitError("Too many requests", response=response, body=body)
+    llm_config = LLMConfig(
+        model="custom-model",
+        model_endpoint_type="openai",
+        model_endpoint="https://example.test/v1",
+        provider_name="openai",
+        context_window=128000,
+    )
+
+    result = client.handle_llm_error(error, llm_config=llm_config)
+
+    assert isinstance(result, LLMRateLimitError)
+    assert "Rate limited by OpenAI-compatible endpoint" in str(result)
+    assert "Rate limited by OpenAI:" not in str(result)
 
 
 def test_openai_client_handle_llm_error_non_credit_api_error():
